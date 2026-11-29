@@ -12,7 +12,7 @@ Anomaly detection means unusual relative to training messages, not malicious by 
 """
 
 from __future__ import annotations
-
+from cybersecurity import analyze_cybersecurity_message
 import os
 import re
 import json
@@ -52,48 +52,6 @@ DB_PATH = BASE_DIR / "sms_history.db"
 logger = logging.getLogger("sentinel.sms")
 
 # Transparent rules; these are indicators, not proof of fraud.
-RULES = {
-    "otp_or_verification_code": (
-        r"\b(otp|one[- ]time password|verification code|login code|security code)\b",
-        18, "The SMS mentions an OTP or verification code."
-    ),
-    "asks_for_pin_or_password": (
-        r"\b(upi pin|pin number|password|passcode|cvv|card number|bank details)\b",
-        25, "The SMS asks for a sensitive PIN, password, or financial credential."
-    ),
-    "payment_or_advance_fee": (
-        r"\b(pay|payment|transfer|send money|upi|advance fee|processing fee|refund fee)\b",
-        16, "The SMS contains a payment or money-transfer request."
-    ),
-    "urgent_or_threatening_language": (
-        r"\b(urgent|immediately|within \d+ minutes|account blocked|account suspended|act now|last warning|expire today)\b",
-        12, "The SMS uses urgency or threat language."
-    ),
-    "prize_or_reward_lure": (
-        r"\b(won|winner|prize|lottery|gift card|claim reward|free gift|lucky draw)\b",
-        12, "The SMS uses a prize, lottery, or reward lure."
-    ),
-    "impersonation": (
-        r"\b(customer support|bank officer|police|government|delivery agent|official team|we are from|your bank)\b",
-        10, "The sender appears to claim an organisation or authority identity."
-    ),
-    "remote_access_or_app_install": (
-        r"\b(anydesk|teamviewer|remote access|screen sharing|install this app|download apk)\b",
-        20, "The SMS asks for remote access, screen sharing, or app installation."
-    ),
-    "secrecy_or_coercion": (
-        r"\b(don't tell|do not tell|keep this secret|secretly|you will be arrested|legal action)\b",
-        12, "The SMS uses secrecy, coercion, or intimidation."
-    ),
-    "suspicious_link": (
-        r"(https?://|www\.)",
-        8, "The SMS contains a link that should be checked before opening."
-    ),
-    "shortened_link": (
-        r"\b(bit\.ly|tinyurl\.com|t\.co|goo\.gl|cutt\.ly|rb\.gy)/",
-        12, "The SMS contains a URL-shortening domain."
-    ),
-}
 
 SPAM_LABELS = {
     "spam", "yes", "true", "1", "malicious", "phishing", "fraud",
@@ -301,18 +259,6 @@ def _probability_for_spam(bundle, message: str) -> tuple[float, str]:
     return float(probs[idx] * 100), str(model.predict(vec)[0])
 
 
-def _rule_engine(message: str) -> dict:
-    findings = []
-    points = 0
-    for key, (pattern, weight, explanation) in RULES.items():
-        if re.search(pattern, message, flags=re.IGNORECASE):
-            points += weight
-            findings.append({"indicator": key, "points": weight, "reason": explanation})
-    score = min(100.0, float(points))
-    urls = re.findall(r"(?:https?://|www\.)[^\s<>()]+", message, flags=re.IGNORECASE)
-    return {"score": round(score, 2), "findings": findings, "urls": urls}
-
-
 def _anomaly_score(bundle, message: str) -> dict:
     vec = bundle["vectorizer"].transform([message])
     reduced = bundle["svd"].transform(vec)
@@ -398,7 +344,7 @@ def analyze_sms_message(message: str, mobile_number: str | None = None,
 
     bundle = _load_bundle()
     ai_score, predicted_label = _probability_for_spam(bundle, message)
-    rules = _rule_engine(message)
+    rules = analyze_cybersecurity_message(message)
     anomaly = _anomaly_score(bundle, message)
 
     # Cybersecurity = 85% rule indicators + 15% anomaly signal.
@@ -441,6 +387,11 @@ def analyze_sms_message(message: str, mobile_number: str | None = None,
         },
         "cybersecurity_engine": {
             "rule_score": rules["score"],
+            "cybersecurity_threat_score": rules["score"],
+            "risk_level": rules["risk_level"],
+            "classification": rules["classification"],
+            "total_rules_triggered": rules["total_rules_triggered"],
+            "detected_categories": rules["detected_categories"],
             "anomaly": anomaly,
             "findings": rules["findings"],
             "reasons": cybersecurity_reasons,
