@@ -67,12 +67,6 @@ function normalizeList(value: unknown): string[] {
   return []
 }
 
-function pretty(value: unknown) {
-  return typeof value === 'string'
-    ? value
-    : JSON.stringify(value, null, 2)
-}
-
 async function analyzeMessage() {
   if (!message.value.trim()) {
     error.value = 'Please enter an SMS message.'
