@@ -7,6 +7,7 @@ import os
 import sys
 import logging
 
+
 # ==================================================
 # PATH CONFIGURATION
 # ==================================================
@@ -14,8 +15,6 @@ import logging
 BASE_DIR = Path(__file__).resolve().parent
 PROJECT_ROOT = BASE_DIR.parent
 
-# Allows email_module.py to be imported as a package.
-# Its relative imports require the backend package context.
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
@@ -50,6 +49,17 @@ from backend.email_module import (
     analyze_email_message,
     train_and_select_email_model,
     get_email_model_comparison
+)
+
+
+# ==================================================
+# WEBSITE URL SECURITY ENGINE
+# ==================================================
+
+from backend.url import (
+    analyze_website_url,
+    train_and_select_url_model,
+    get_url_model_comparison
 )
 
 
@@ -93,7 +103,8 @@ def health():
         "modules": [
             "WhatsApp",
             "SMS",
-            "Email"
+            "Email",
+            "Website URL Security"
         ]
     }), 200
 
@@ -394,6 +405,89 @@ def email_models():
 
     except Exception as exc:
         app.logger.exception("Email model comparison failed")
+
+        return jsonify({
+            "success": False,
+            "error": str(exc)
+        }), 500
+
+
+# ==================================================
+# WEBSITE URL SECURITY
+# ==================================================
+
+@app.post("/api/website/analyze")
+def analyze_website():
+
+    data = request.get_json(silent=True) or {}
+
+    try:
+        url = data.get("url", "")
+        requested_information = data.get("requested_information", [])
+        additional_details = data.get("additional_details", "")
+
+        result = analyze_website_url(
+            url=url,
+            requested_information=requested_information,
+            additional_details=additional_details
+        )
+
+        return jsonify(result), 200
+
+    except ValueError as exc:
+        return jsonify({
+            "success": False,
+            "error": str(exc)
+        }), 400
+
+    except FileNotFoundError as exc:
+        return jsonify({
+            "success": False,
+            "error": str(exc)
+        }), 500
+
+    except Exception:
+        app.logger.exception("Website URL analysis failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Website URL analysis failed. Check backend logs."
+        }), 500
+
+
+@app.post("/api/website/train")
+def train_website():
+
+    try:
+        result = train_and_select_url_model()
+
+        return jsonify({
+            "success": True,
+            **result
+        }), 200
+
+    except Exception as exc:
+        app.logger.exception("Website URL model training failed")
+
+        return jsonify({
+            "success": False,
+            "error": str(exc)
+        }), 500
+
+
+@app.get("/api/website/models")
+def website_models():
+
+    try:
+        result = get_url_model_comparison()
+
+        return jsonify({
+            "success": True,
+            **result
+        }), 200
+
+    except Exception as exc:
+        app.logger.exception("Website URL model comparison failed")
 
         return jsonify({
             "success": False,
