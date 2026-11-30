@@ -8,7 +8,7 @@ import Home from './views/Home.vue'
 import WhatsApp from './views/Whatsapp.vue'
 import SMS from './views/SMS.vue'
 import Email from './views/Email.vue'
-import Instagram from './views/Instagram.vue'
+import Instagram from './views/Website.vue'
 import Blogs from './views/Blogs.vue'
 
 const router = createRouter({
@@ -18,7 +18,7 @@ const router = createRouter({
     { path: '/whatsapp', component: WhatsApp },
     { path: '/sms', component: SMS },
     { path: '/email', component: Email },
-    { path: '/instagram', component: Instagram },
+    { path: '/websites', component: Instagram },
     { path: '/blogs', component: Blogs },
   ],
 })

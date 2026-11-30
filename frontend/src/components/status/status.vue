@@ -9,7 +9,7 @@ const channels = [
   { name: 'WhatsApp', path: '/whatsapp' },
   { name: 'SMS', path: '/sms' },
   { name: 'Email', path: '/email' },
-  { name: 'Instagram', path: '/instagram' },
+  { name: 'Websites', path: '/websites' },
 ]
 
 const isActive = (path: string) => route.path === path
