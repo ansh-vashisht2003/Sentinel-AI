@@ -3,7 +3,10 @@
 import { ref, computed } from 'vue'
 
 const email_address = ref('')
+const sender_domain = ref('')
+const subject = ref('')
 const message = ref('')
+
 const isAnalyzing = ref(false)
 const error = ref('')
 const result = ref<any>(null)
@@ -11,6 +14,8 @@ const result = ref<any>(null)
 const canAnalyze = computed(() => {
   return (
     email_address.value.trim().length > 0 &&
+    sender_domain.value.trim().length > 0 &&
+    subject.value.trim().length > 0 &&
     message.value.trim().length > 0 &&
     !isAnalyzing.value
   )
@@ -18,25 +23,65 @@ const canAnalyze = computed(() => {
 
 function resetForm() {
   email_address.value = ''
+  sender_domain.value = ''
+  subject.value = ''
   message.value = ''
   error.value = ''
   result.value = null
 }
 
+function extractDomain(email: string) {
+  const parts = email.trim().toLowerCase().split('@')
+  return parts.length === 2 ? parts[1] : ''
+}
+
+function syncDomain() {
+  sender_domain.value = extractDomain(email_address.value)
+}
+
 async function analyzeEmail() {
-  if (!email_address.value.trim()) {
+  const email = email_address.value.trim()
+  const domain = sender_domain.value.trim().toLowerCase()
+  const emailSubject = subject.value.trim()
+  const emailMessage = message.value.trim()
+
+  if (!email) {
     error.value = 'Please enter the sender email address.'
     return
   }
 
   const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
-  if (!emailPattern.test(email_address.value.trim())) {
+  if (!emailPattern.test(email)) {
     error.value = 'Please enter a valid email address.'
     return
   }
 
-  if (!message.value.trim()) {
+  if (!domain) {
+    error.value = 'Please enter the sender domain.'
+    return
+  }
+
+  const domainPattern =
+    /^(?=.{1,253}$)(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/
+
+  if (!domainPattern.test(domain)) {
+    error.value = 'Please enter a valid domain, such as example.com.'
+    return
+  }
+
+  if (domain !== extractDomain(email)) {
+    error.value =
+      'The sender domain does not match the domain in the sender email address.'
+    return
+  }
+
+  if (!emailSubject) {
+    error.value = 'Please enter the email subject.'
+    return
+  }
+
+  if (!emailMessage) {
     error.value = 'Please paste the email message.'
     return
   }
@@ -54,8 +99,10 @@ async function analyzeEmail() {
           'Content-Type': 'application/json'
         },
         body: JSON.stringify({
-          email_address: email_address.value.trim(),
-          message: message.value.trim()
+          email_address: email,
+          sender_domain: domain,
+          subject: emailSubject,
+          message: emailMessage
         })
       }
     )
@@ -91,7 +138,9 @@ const verdict = computed(() => {
 })
 
 const aimlScore = computed(() => {
-  return Number(result.value?.engine_scores?.aiml_threat_score ?? 0)
+  return Number(
+    result.value?.engine_scores?.aiml_threat_score ?? 0
+  )
 })
 
 const cyberScore = computed(() => {
@@ -99,6 +148,7 @@ const cyberScore = computed(() => {
     result.value?.engine_scores?.cybersecurity_threat_score ?? 0
   )
 })
+
 </script>
 
 <template>
@@ -106,7 +156,7 @@ const cyberScore = computed(() => {
 
     <div class="mx-auto max-w-6xl">
 
-      <!-- Page Header -->
+      <!-- PAGE HEADER -->
       <div class="mb-8 flex flex-wrap items-center justify-between gap-4">
 
         <div>
@@ -136,7 +186,7 @@ const cyberScore = computed(() => {
 
       <div class="grid grid-cols-1 gap-6 lg:grid-cols-3">
 
-        <!-- Main Input Section -->
+        <!-- MAIN INPUT SECTION -->
         <div class="space-y-6 lg:col-span-2">
 
           <div class="rounded-2xl border border-slate-800
@@ -148,11 +198,11 @@ const cyberScore = computed(() => {
               </h2>
 
               <p class="mt-1 text-xs text-slate-400">
-                Enter the sender's email address and paste the email content.
+                Enter the sender details, email subject and message content.
               </p>
             </div>
 
-            <!-- Sender Email Address -->
+            <!-- SENDER EMAIL -->
             <div class="mb-6">
 
               <label class="mb-2 block text-sm font-medium text-slate-300">
@@ -161,6 +211,7 @@ const cyberScore = computed(() => {
 
               <input
                 v-model="email_address"
+                @input="syncDomain"
                 type="email"
                 maxlength="254"
                 placeholder="example@domain.com"
@@ -175,7 +226,50 @@ const cyberScore = computed(() => {
 
             </div>
 
-            <!-- Email Message -->
+            <!-- SENDER DOMAIN -->
+            <div class="mb-6">
+
+              <label class="mb-2 block text-sm font-medium text-slate-300">
+                Sender Domain
+              </label>
+
+              <input
+                v-model="sender_domain"
+                type="text"
+                maxlength="253"
+                placeholder="example.com"
+                class="w-full rounded-xl border border-slate-700
+                  bg-[#091422] p-3 text-sm text-white outline-none
+                  transition focus:border-cyan-400"
+              />
+
+              <p class="mt-2 text-xs text-slate-500">
+                Automatically extracted from the sender email address.
+                You can inspect or edit it.
+              </p>
+
+            </div>
+
+            <!-- EMAIL SUBJECT -->
+            <div class="mb-6">
+
+              <label class="mb-2 block text-sm font-medium text-slate-300">
+                Email Subject
+              </label>
+
+              <input
+                v-model="subject"
+                type="text"
+                maxlength="500"
+                placeholder="Enter the email subject"
+                class="w-full rounded-xl border border-slate-700
+                  bg-[#091422] p-3 text-sm text-white outline-none
+                  transition focus:border-cyan-400"
+              />
+
+            </div>
+
+            <!-- EMAIL MESSAGE -->
             <div class="space-y-3">
 
               <label class="text-sm font-medium text-slate-300">
@@ -186,7 +280,7 @@ const cyberScore = computed(() => {
                 v-model="message"
                 rows="12"
                 maxlength="20000"
-                placeholder="Paste the complete email here. You can include the subject, sender's message and other email content..."
+                placeholder="Paste the complete email message here..."
                 class="w-full resize-y rounded-xl border border-slate-700
                   bg-[#091422] p-4 text-sm leading-6 text-slate-200
                   outline-none transition placeholder:text-slate-600
@@ -206,7 +300,7 @@ const cyberScore = computed(() => {
 
             </div>
 
-            <!-- Error -->
+            <!-- ERROR -->
             <div
               v-if="error"
               class="mt-5 rounded-xl border border-rose-500/20
@@ -215,7 +309,7 @@ const cyberScore = computed(() => {
               {{ error }}
             </div>
 
-            <!-- Analyze and Reset Buttons -->
+            <!-- BUTTONS -->
             <div class="mt-6 flex flex-wrap gap-3">
 
               <button
@@ -268,10 +362,10 @@ const cyberScore = computed(() => {
           </div>
         </div>
 
-        <!-- Right Side Information -->
+        <!-- RIGHT SIDE INFORMATION -->
         <div class="space-y-6">
 
-          <!-- Analysis Overview -->
+          <!-- ANALYSIS OVERVIEW -->
           <div class="rounded-2xl border border-slate-800
             bg-[#101d2d] p-5">
 
@@ -296,7 +390,7 @@ const cyberScore = computed(() => {
                     Email Analysis
                   </p>
                   <p class="text-xs text-slate-500">
-                    Sender and message inspection
+                    Sender, domain and subject inspection
                   </p>
                 </div>
               </div>
@@ -349,7 +443,7 @@ const cyberScore = computed(() => {
             </div>
           </div>
 
-          <!-- Privacy Notice -->
+          <!-- PRIVACY NOTICE -->
           <div class="rounded-2xl border border-cyan-400/20
             bg-cyan-400/5 p-5">
 
@@ -379,7 +473,7 @@ const cyberScore = computed(() => {
           border-slate-800 bg-[#101d2d] p-6"
       >
 
-        <!-- Report Header -->
+        <!-- REPORT HEADER -->
         <div class="flex flex-wrap items-center justify-between gap-3">
 
           <div>
@@ -391,9 +485,11 @@ const cyberScore = computed(() => {
               AI/ML and Cybersecurity Engine Assessment
             </p>
 
-            <p class="mt-2 text-xs text-slate-500">
-              Sender: {{ email_address }}
-            </p>
+            <div class="mt-3 space-y-1 text-xs text-slate-500">
+              <p>Sender: {{ email_address }}</p>
+              <p>Domain: {{ sender_domain }}</p>
+              <p>Subject: {{ subject }}</p>
+            </div>
           </div>
 
           <span
@@ -409,7 +505,7 @@ const cyberScore = computed(() => {
 
         </div>
 
-        <!-- Final Threat Score -->
+        <!-- FINAL THREAT SCORE -->
         <div class="rounded-2xl border border-cyan-400/20
           bg-cyan-400/5 p-6">
 
@@ -444,7 +540,7 @@ const cyberScore = computed(() => {
 
         </div>
 
-        <!-- Individual Engine Scores -->
+        <!-- INDIVIDUAL ENGINE SCORES -->
         <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
 
           <!-- AI/ML -->
@@ -522,7 +618,7 @@ const cyberScore = computed(() => {
             </div>
           </div>
 
-          <!-- Cybersecurity -->
+          <!-- CYBERSECURITY -->
           <div class="rounded-xl border border-emerald-400/20
             bg-[#091422] p-5">
 
@@ -603,7 +699,7 @@ const cyberScore = computed(() => {
 
         </div>
 
-        <!-- Detailed Security Findings -->
+        <!-- DETAILED SECURITY FINDINGS -->
         <div class="rounded-xl border border-slate-800
           bg-[#091422] p-5">
 
@@ -655,7 +751,7 @@ const cyberScore = computed(() => {
 
         </div>
 
-        <!-- Anomaly Information -->
+        <!-- ANOMALY INFORMATION -->
         <div class="rounded-xl border border-slate-800
           bg-[#091422] p-5">
 
@@ -676,7 +772,7 @@ const cyberScore = computed(() => {
 
         </div>
 
-        <!-- Recommended Actions -->
+        <!-- RECOMMENDED ACTIONS -->
         <div class="rounded-xl border border-amber-400/20
           bg-amber-400/5 p-5">
 
@@ -699,7 +795,7 @@ const cyberScore = computed(() => {
 
         </div>
 
-        <!-- Model Metadata -->
+        <!-- MODEL METADATA -->
         <div
           v-if="result.model_metadata"
           class="rounded-xl border border-slate-800
@@ -715,7 +811,7 @@ const cyberScore = computed(() => {
 
         </div>
 
-        <!-- Disclaimer -->
+        <!-- DISCLAIMER -->
         <p class="text-xs leading-5 text-slate-500">
           {{ result.disclaimer }}
         </p>

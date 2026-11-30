@@ -1,30 +1,70 @@
+
 from flask import Flask, request, jsonify
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
 from pathlib import Path
 import os
+import sys
 import logging
 
-# WhatsApp engine
+# ==================================================
+# PATH CONFIGURATION
+# ==================================================
+
+BASE_DIR = Path(__file__).resolve().parent
+PROJECT_ROOT = BASE_DIR.parent
+
+# Allows email_module.py to be imported as a package.
+# Its relative imports require the backend package context.
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+
+# ==================================================
+# WHATSAPP ENGINE
+# ==================================================
+
 from whatsapp import (
     analyze_whatsapp_message,
     train_and_select_model,
     get_model_comparison
 )
 
-# SMS engine
+
+# ==================================================
+# SMS ENGINE
+# ==================================================
+
 from sms import (
     analyze_sms_message,
     train_and_select_sms_model,
     get_sms_model_comparison
 )
 
+
+# ==================================================
+# EMAIL ENGINE
+# ==================================================
+
+from backend.email_module import (
+    analyze_email_message,
+    train_and_select_email_model,
+    get_email_model_comparison
+)
+
+
+# ==================================================
+# FLASK CONFIGURATION
+# ==================================================
+
 app = Flask(__name__)
 
 app.config["MAX_CONTENT_LENGTH"] = 8 * 1024 * 1024
 
-# CORS CONFIGURATION
-frontend_origin = os.getenv("FRONTEND_ORIGIN", "http://localhost:5173")
+frontend_origin = os.getenv(
+    "FRONTEND_ORIGIN",
+    "http://localhost:5173"
+)
 
 CORS(
     app,
@@ -40,16 +80,21 @@ CORS(
 logging.basicConfig(level=logging.INFO)
 
 
-# --------------------------------------------------
+# ==================================================
 # HEALTH CHECK
-# --------------------------------------------------
+# ==================================================
 
 @app.get("/api/health")
 def health():
+
     return jsonify({
         "success": True,
         "service": "SENTINEL AI",
-        "modules": ["WhatsApp", "SMS"]
+        "modules": [
+            "WhatsApp",
+            "SMS",
+            "Email"
+        ]
     }), 200
 
 
@@ -272,10 +317,96 @@ def sms_models():
 
 
 # ==================================================
+# EMAIL
+# ==================================================
+
+@app.post("/api/email/analyze")
+def analyze_email():
+
+    data = request.get_json(silent=True) or {}
+
+    try:
+        email_address = data.get("email_address", "").strip()
+        sender_domain = data.get("sender_domain", "").strip()
+        subject = data.get("subject", "").strip()
+        message = data.get("message", "").strip()
+
+        result = analyze_email_message(
+            email_address=email_address,
+            message=message,
+            subject=subject,
+            sender_domain=sender_domain
+        )
+
+        return jsonify(result), 200
+
+    except ValueError as exc:
+        return jsonify({
+            "success": False,
+            "error": str(exc)
+        }), 400
+
+    except FileNotFoundError as exc:
+        return jsonify({
+            "success": False,
+            "error": str(exc)
+        }), 500
+
+    except Exception:
+        app.logger.exception("Email analysis failed")
+
+        return jsonify({
+            "success": False,
+            "error": "Email analysis failed. Check backend logs."
+        }), 500
+
+
+@app.post("/api/email/train")
+def train_email():
+
+    try:
+        result = train_and_select_email_model()
+
+        return jsonify({
+            "success": True,
+            **result
+        }), 200
+
+    except Exception as exc:
+        app.logger.exception("Email model training failed")
+
+        return jsonify({
+            "success": False,
+            "error": str(exc)
+        }), 500
+
+
+@app.get("/api/email/models")
+def email_models():
+
+    try:
+        result = get_email_model_comparison()
+
+        return jsonify({
+            "success": True,
+            **result
+        }), 200
+
+    except Exception as exc:
+        app.logger.exception("Email model comparison failed")
+
+        return jsonify({
+            "success": False,
+            "error": str(exc)
+        }), 500
+
+
+# ==================================================
 # RUN SERVER
 # ==================================================
 
 if __name__ == "__main__":
+
     app.run(
         host="127.0.0.1",
         port=8000,
