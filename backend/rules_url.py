@@ -53,6 +53,27 @@ SUSPICIOUS_KEYWORDS = [
 
 
 # ==========================================================
+# FRONTEND INFORMATION OPTIONS
+# These values must match Website.vue exactly.
+# ==========================================================
+
+ALLOWED_INFORMATION = {
+    "Username / Email Address",
+    "Password / Login Credentials",
+    "OTP / Verification Code",
+    "Mobile Number",
+    "Personal Information",
+    "Bank Account Details",
+    "Debit / Credit Card Details",
+    "UPI ID / Payment Information",
+    "Identity Documents (Aadhaar / PAN)",
+    "File Download / Application Installation",
+    "Browser Permissions (Camera / Microphone / Location)",
+    "Other / Not Sure",
+}
+
+
+# ==========================================================
 # RULE DEFINITIONS
 # ==========================================================
 
@@ -227,71 +248,6 @@ RULES = [
         ],
         "reason": "The URL contains an unusual double-slash path structure that should be checked."
     },
-
-    {
-        "name": "HTTP URL with Sensitive Information Request",
-        "category": "Data Security",
-        "weight": 25,
-        "patterns": [],
-        "reason": "The website uses an unencrypted HTTP connection while the reported information request involves sensitive data."
-    },
-
-    {
-        "name": "Password Requested",
-        "category": "Credential Theft",
-        "weight": 18,
-        "patterns": [],
-        "reason": "The user reports that the website requests a password. Verify the website's identity before entering credentials."
-    },
-
-    {
-        "name": "OTP or Verification Code Requested",
-        "category": "Credential Theft",
-        "weight": 25,
-        "patterns": [],
-        "reason": "The user reports that the website requests an OTP or verification code. Never share an OTP with an unverified website."
-    },
-
-    {
-        "name": "Banking or UPI Details Requested",
-        "category": "Payment Fraud",
-        "weight": 25,
-        "patterns": [],
-        "reason": "The user reports that the website requests banking or UPI information. Verify the destination independently."
-    },
-
-    {
-        "name": "Card Information Requested",
-        "category": "Financial Information Theft",
-        "weight": 22,
-        "patterns": [],
-        "reason": "The user reports that the website requests credit or debit card details."
-    },
-
-    {
-        "name": "Identity Documents Requested",
-        "category": "Identity Theft",
-        "weight": 20,
-        "patterns": [],
-        "reason": "The user reports that the website requests sensitive identity documents such as Aadhaar or PAN."
-    },
-
-    {
-        "name": "Personal Information Requested",
-        "category": "Identity Theft",
-        "weight": 12,
-        "patterns": [],
-        "reason": "The user reports that the website requests personal information. Check whether the request is necessary and legitimate."
-    },
-
-    {
-        "name": "Suspicious Promotional or Urgency Content",
-        "category": "Social Engineering",
-        "weight": 15,
-        "patterns": [],
-        "reason": "The reported page content contains urgency, reward or account-warning language commonly used in social engineering."
-    },
-
 ]
 
 
@@ -299,23 +255,32 @@ RULES = [
 # HELPER FUNCTIONS
 # ==========================================================
 
+
 def _normalize_url(url: str) -> str:
     url = (url or "").strip()
 
     if not url:
         raise ValueError("Website URL cannot be empty.")
 
-    if not re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*://", url):
+    # Add HTTPS only when the user has not supplied a protocol.
+    has_protocol = bool(
+        re.match(r"^[a-zA-Z][a-zA-Z0-9+.-]*:", url)
+    )
+
+    if not has_protocol:
         url = "https://" + url
 
     parsed = urlparse(url)
 
-    if parsed.scheme.lower() not in {"http", "https"}:
-        raise ValueError("Only HTTP and HTTPS website URLs are supported.")
+    if not parsed.scheme:
+        raise ValueError("Please enter a valid URL.")
 
-    if not parsed.hostname:
+    # HTTP and HTTPS must have a valid hostname.
+    if parsed.scheme.lower() in {"http", "https"} and not parsed.hostname:
         raise ValueError("Please enter a valid website URL.")
 
+    # Other schemes are accepted for security analysis.
+    # Examples: ftp://, file://, javascript:, data:
     try:
         parsed.port
     except ValueError:
@@ -368,11 +333,7 @@ def _extract_url_features(url: str) -> dict[str, Any]:
     except ValueError:
         port = None
 
-    try:
-        ipaddress.ip_address(hostname)
-        has_ip = True
-    except ValueError:
-        has_ip = False
+    has_ip = _is_ip_address(hostname)
 
     tld = labels[-1] if labels else ""
 
@@ -407,7 +368,8 @@ def analyze_website_security(
 
     url = _normalize_url(url)
 
-    requested_information = requested_information or []
+    if requested_information is None:
+        requested_information = []
 
     if not isinstance(requested_information, list):
         raise ValueError("Requested information must be a list.")
@@ -415,22 +377,19 @@ def analyze_website_security(
     if len(requested_information) < 1 or len(requested_information) > 3:
         raise ValueError("Please select between 1 and 3 information types.")
 
-    allowed_information = {
-        "Password",
-        "OTP / Verification code",
-        "Mobile number",
-        "Personal information",
-        "Bank account details",
-        "Credit / Debit card",
-        "UPI / Payment",
-        "Aadhaar / PAN",
-        "File download",
-    }
+    if any(not isinstance(item, str) for item in requested_information):
+        raise ValueError("Each requested information selection must be text.")
 
-    invalid_items = set(requested_information) - allowed_information
+    if len(set(requested_information)) != len(requested_information):
+        raise ValueError("Duplicate information selections are not allowed.")
+
+    invalid_items = set(requested_information) - ALLOWED_INFORMATION
 
     if invalid_items:
-        raise ValueError("Invalid requested information selection.")
+        raise ValueError(
+            "Invalid requested information selection: "
+            + ", ".join(sorted(invalid_items))
+        )
 
     parsed = urlparse(url)
     hostname = (parsed.hostname or "").lower()
@@ -463,31 +422,61 @@ def analyze_website_security(
     # ------------------------------------------------------
 
     for rule in RULES:
-
-        if rule["patterns"]:
-            for pattern in rule["patterns"]:
-                if re.search(pattern, full_url, flags=re.IGNORECASE):
-                    add_finding(
-                        rule["name"],
-                        rule["category"],
-                        rule["weight"],
-                        rule["reason"],
-                        url
-                    )
-                    break
+        for pattern in rule["patterns"]:
+            if re.search(pattern, full_url, flags=re.IGNORECASE):
+                add_finding(
+                    rule["name"],
+                    rule["category"],
+                    rule["weight"],
+                    rule["reason"],
+                    url
+                )
+                break
 
     # ------------------------------------------------------
     # HTTP / HTTPS
     # ------------------------------------------------------
 
+    
     if parsed.scheme.lower() == "http":
         add_finding(
             "Unencrypted HTTP Connection",
             "Connection Security",
-            12,
-            RULES[0]["reason"],
+            20,
+            "The website uses HTTP instead of HTTPS. The connection does not provide HTTPS transport encryption, so information exchanged may be exposed or modified.",
             parsed.scheme
         )
+
+
+    
+    # ------------------------------------------------------
+    # UNSUPPORTED OR DANGEROUS URL PROTOCOLS
+    # ------------------------------------------------------
+
+    protocol = parsed.scheme.lower()
+
+    dangerous_protocols = {
+        "javascript", "data", "file", "vbscript"
+    }
+
+    if protocol in dangerous_protocols:
+        add_finding(
+            "Dangerous URL Protocol Detected",
+            "Protocol Security",
+            40,
+            f"The URL uses the '{protocol}:' protocol instead of a normal website connection. This protocol can be used in unsafe contexts and should not be opened as a regular website.",
+            protocol
+        )
+
+    elif protocol not in {"http", "https"}:
+        add_finding(
+            "Unsupported Website Protocol",
+            "Protocol Security",
+            30,
+            f"The URL uses the '{protocol}:' protocol instead of HTTP or HTTPS. Its destination and behaviour should be verified before interacting with it.",
+            protocol
+        )
+
 
     # ------------------------------------------------------
     # IP address
@@ -498,7 +487,7 @@ def analyze_website_security(
             "IP Address Used Instead of Domain",
             "Suspicious URL Structure",
             22,
-            RULES[1]["reason"],
+            "The website uses a direct IP address instead of a conventional domain name.",
             hostname
         )
 
@@ -511,7 +500,7 @@ def analyze_website_security(
             "Suspicious Domain Extension",
             "Domain Reputation",
             12,
-            RULES[2]["reason"],
+            "The website uses a domain extension that deserves additional scrutiny. This alone does not prove malicious activity.",
             features["tld"]
         )
 
@@ -524,7 +513,7 @@ def analyze_website_security(
             "Excessively Long URL",
             "Suspicious URL Structure",
             10,
-            RULES[3]["reason"],
+            "The URL is unusually long and may contain excessive parameters or deceptive content.",
             f"URL length: {len(url)}"
         )
 
@@ -542,7 +531,7 @@ def analyze_website_security(
             "Suspicious Keywords in URL",
             "Phishing Indicator",
             12,
-            RULES[4]["reason"],
+            "The URL contains words commonly associated with account verification, credential collection, rewards or payment scams.",
             ", ".join(matched_keywords[:10])
         )
 
@@ -555,7 +544,7 @@ def analyze_website_security(
             "URL Contains @ Symbol",
             "URL Manipulation",
             20,
-            RULES[5]["reason"],
+            "The URL contains an @ symbol, which can be used to confuse users about the actual destination hostname.",
             url
         )
 
@@ -568,7 +557,7 @@ def analyze_website_security(
             "Multiple Subdomains",
             "Suspicious URL Structure",
             10,
-            RULES[6]["reason"],
+            "The domain contains an unusually large number of subdomains, which may be used to disguise the actual website.",
             hostname
         )
 
@@ -581,7 +570,7 @@ def analyze_website_security(
             "Multiple Hyphens in Domain",
             "Domain Reputation",
             8,
-            RULES[7]["reason"],
+            "The domain contains multiple hyphens, a pattern sometimes used in deceptive or imitation websites.",
             hostname
         )
 
@@ -594,7 +583,7 @@ def analyze_website_security(
             "URL Shortener Detected",
             "Redirect Risk",
             15,
-            RULES[8]["reason"],
+            "The URL uses a shortening service that hides the final destination. Inspect the destination before opening it.",
             hostname
         )
 
@@ -607,7 +596,7 @@ def analyze_website_security(
             "Suspicious Port Number",
             "Connection Security",
             12,
-            RULES[9]["reason"],
+            "The website URL uses a non-standard port number that should be investigated.",
             parsed.port
         )
 
@@ -618,7 +607,10 @@ def analyze_website_security(
     for brand in TRUSTED_BRAND_DOMAINS:
 
         brand_in_hostname = bool(
-            re.search(rf"(^|[.-]){re.escape(brand)}([.-]|$)", hostname)
+            re.search(
+                rf"(^|[.-]){re.escape(brand)}([.-]|$)",
+                hostname
+            )
         )
 
         if brand_in_hostname and not _brand_domain_matches(brand, hostname):
@@ -626,7 +618,7 @@ def analyze_website_security(
                 "Brand Name in Unrelated Domain",
                 "Brand Impersonation",
                 25,
-                RULES[10]["reason"],
+                "A recognizable brand name appears in a domain that does not match the configured official domain.",
                 hostname
             )
             break
@@ -642,83 +634,143 @@ def analyze_website_security(
             "Domain Contains Excessive Digits",
             "Domain Reputation",
             10,
-            RULES[11]["reason"],
+            "The domain contains an unusually high number of digits, which can occur in deceptive or automatically generated domains.",
             hostname
         )
 
     # ------------------------------------------------------
-    # User-reported information requests
+    # USER-REPORTED INFORMATION REQUESTS
+    # All 12 frontend options are handled here.
     # ------------------------------------------------------
 
-    if "Password" in requested_information:
+    # 1. Username / Email Address
+
+    if "Username / Email Address" in requested_information:
         add_finding(
-            "Password Requested",
-            "Credential Theft",
-            18,
-            RULES[20]["reason"],
+            "Username or Email Address Requested",
+            "Credential Collection",
+            8,
+            "The website requests a username or email address. Verify that the website is legitimate before providing account information.",
             "User-reported selection"
         )
 
-    if "OTP / Verification code" in requested_information:
+    # 2. Password / Login Credentials
+
+    if "Password / Login Credentials" in requested_information:
+        add_finding(
+            "Password or Login Credentials Requested",
+            "Credential Theft",
+            18,
+            "The website requests login credentials. Verify the website's identity before entering your password.",
+            "User-reported selection"
+        )
+
+    # 3. OTP / Verification Code
+
+    if "OTP / Verification Code" in requested_information:
         add_finding(
             "OTP or Verification Code Requested",
             "Credential Theft",
             25,
-            RULES[21]["reason"],
+            "The website requests an OTP or verification code. Never share an OTP with an unverified website.",
             "User-reported selection"
         )
 
-    if any(item in requested_information for item in [
-        "Bank account details", "UPI / Payment"
-    ]):
+    # 4. Mobile Number
+
+    if "Mobile Number" in requested_information:
         add_finding(
-            "Banking or UPI Details Requested",
-            "Payment Fraud",
-            25,
-            RULES[22]["reason"],
+            "Mobile Number Requested",
+            "Personal Information Collection",
+            12,
+            "The website requests a mobile number. Check whether providing this information is necessary and legitimate.",
             "User-reported selection"
         )
 
-    if "Credit / Debit card" in requested_information:
-        add_finding(
-            "Card Information Requested",
-            "Financial Information Theft",
-            22,
-            RULES[23]["reason"],
-            "User-reported selection"
-        )
+    # 5. Personal Information
 
-    if "Aadhaar / PAN" in requested_information:
-        add_finding(
-            "Identity Documents Requested",
-            "Identity Theft",
-            20,
-            RULES[24]["reason"],
-            "User-reported selection"
-        )
-
-    if any(item in requested_information for item in [
-        "Personal information", "Mobile number"
-    ]):
+    if "Personal Information" in requested_information:
         add_finding(
             "Personal Information Requested",
             "Identity Theft",
             12,
-            RULES[25]["reason"],
+            "The website requests personal information. Check whether the request is necessary and legitimate.",
             "User-reported selection"
         )
 
-    if "File download" in requested_information:
+    # 6. Bank Account Details
+
+    if "Bank Account Details" in requested_information:
         add_finding(
-            "File Download Requested",
+            "Bank Account Details Requested",
+            "Payment Fraud",
+            25,
+            "The website requests bank account information. Verify the destination independently before sharing financial details.",
+            "User-reported selection"
+        )
+
+    # 7. Debit / Credit Card Details
+
+    if "Debit / Credit Card Details" in requested_information:
+        add_finding(
+            "Debit or Credit Card Details Requested",
+            "Financial Information Theft",
+            22,
+            "The website requests debit or credit card details. Verify the website before entering financial information.",
+            "User-reported selection"
+        )
+
+    # 8. UPI ID / Payment Information
+
+    if "UPI ID / Payment Information" in requested_information:
+        add_finding(
+            "UPI or Payment Information Requested",
+            "Payment Fraud",
+            25,
+            "The website requests UPI or payment information. Be cautious of unexpected payment or collect requests.",
+            "User-reported selection"
+        )
+
+    # 9. Identity Documents (Aadhaar / PAN)
+
+    if "Identity Documents (Aadhaar / PAN)" in requested_information:
+        add_finding(
+            "Identity Documents Requested",
+            "Identity Theft",
+            20,
+            "The website requests sensitive identity documents such as Aadhaar or PAN. Verify the organization before uploading them.",
+            "User-reported selection"
+        )
+
+    # 10. File Download / Application Installation
+
+    if "File Download / Application Installation" in requested_information:
+        add_finding(
+            "File Download or Application Installation Offered",
             "Malicious Download",
             15,
-            "The user reports that the website offers a file download. Verify the file and its source before downloading.",
+            "The website offers a file download or application installation. Verify the source and inspect files before opening or installing them.",
             "User-reported selection"
         )
 
+    # 11. Browser Permissions
+
+    if "Browser Permissions (Camera / Microphone / Location)" in requested_information:
+        add_finding(
+            "Browser Permissions Requested",
+            "Privacy and Permission Risk",
+            10,
+            "The website reportedly requests access to camera, microphone or location. Grant permissions only when they are necessary and expected.",
+            "User-reported selection"
+        )
+
+    # 12. Other / Not Sure
+
+    # This option is accepted but does not automatically add threat points.
+    # Additional details can still be inspected by the rules below.
+
     # ------------------------------------------------------
-    # Additional user-provided page details
+    # ADDITIONAL USER-PROVIDED PAGE DETAILS
     # ------------------------------------------------------
 
     details = (additional_details or "").strip()
@@ -729,6 +781,8 @@ def analyze_website_security(
             r"\b(you have won|claim your prize|free reward|lottery winner)\b",
             r"\b(account suspended|account blocked|verify immediately)\b",
             r"\b(pay now|processing fee|claim fee|refund fee)\b",
+            r"\b(share|send|provide|enter|submit)\b.{0,40}\b(otp|password|bank details|card details)\b",
+            r"\b(otp|password|bank details|card details)\b.{0,40}\b(share|send|provide|enter|submit)\b",
         ]
 
         if any(
@@ -739,40 +793,48 @@ def analyze_website_security(
                 "Suspicious Promotional or Urgency Content",
                 "Social Engineering",
                 15,
-                RULES[26]["reason"],
+                "The reported page content contains urgency, reward or sensitive-information request language commonly associated with social engineering.",
                 details[:200]
             )
 
     # ------------------------------------------------------
-    # HTTP + sensitive information combination
+    # HTTP + SENSITIVE INFORMATION COMBINATION
     # ------------------------------------------------------
 
     sensitive_information = {
-        "Password",
-        "OTP / Verification code",
-        "Bank account details",
-        "Credit / Debit card",
-        "UPI / Payment",
-        "Aadhaar / PAN",
+        "Username / Email Address",
+        "Password / Login Credentials",
+        "OTP / Verification Code",
+        "Mobile Number",
+        "Personal Information",
+        "Bank Account Details",
+        "Debit / Credit Card Details",
+        "UPI ID / Payment Information",
+        "Identity Documents (Aadhaar / PAN)",
     }
 
     if (
         parsed.scheme.lower() == "http"
-        and any(item in sensitive_information for item in requested_information)
+        and any(
+            item in sensitive_information
+            for item in requested_information
+        )
     ):
         add_finding(
             "HTTP URL with Sensitive Information Request",
             "Data Security",
             25,
-            RULES[19]["reason"],
-            "HTTP + user-reported sensitive information request"
+            "The website uses an unencrypted HTTP connection while the reported information request involves personal, account or financial information.",
+            "HTTP + user-reported information request"
         )
 
     # ------------------------------------------------------
-    # Calculate cybersecurity score
+    # CALCULATE CYBERSECURITY SCORE
     # ------------------------------------------------------
 
-    total_score = sum(finding["points"] for finding in findings)
+    total_score = sum(
+        finding["points"] for finding in findings
+    )
 
     cybersecurity_score = min(total_score, 100)
 
@@ -803,13 +865,17 @@ def analyze_website_security(
 
         classification = "No Threat Indicators Detected"
 
+    # ------------------------------------------------------
+    # RECOMMENDED ACTIONS
+    # ------------------------------------------------------
+
     recommended_actions = []
 
     if cybersecurity_score >= 70:
         recommended_actions.extend([
             "Avoid interacting with this website.",
             "Do not enter passwords, OTPs, or banking details.",
-            "Do not download files from this website.",
+            "Do not download or install files from this website.",
             "Verify the website through its official domain."
         ])
 
@@ -833,7 +899,7 @@ def analyze_website_security(
         ])
 
     # ------------------------------------------------------
-    # Final response
+    # FINAL RESPONSE
     # ------------------------------------------------------
 
     return {
@@ -850,6 +916,7 @@ def analyze_website_security(
         "classification": classification,
 
         "total_rules_triggered": len(findings),
+
         "detected_categories": list(
             dict.fromkeys(
                 finding["category"] for finding in findings
@@ -874,7 +941,10 @@ def analyze_website_security(
     }
 
 
-# Optional alias for callers that prefer this function name.
+# ==========================================================
+# OPTIONAL FUNCTION ALIAS
+# ==========================================================
+
 def analyze_website_url(
     url: str,
     requested_information: list[str] | None = None,

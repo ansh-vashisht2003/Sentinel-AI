@@ -11,7 +11,6 @@ import joblib
 import numpy as np
 import pandas as pd
 
-from sklearn.base import BaseEstimator, TransformerMixin
 from sklearn.pipeline import Pipeline
 from sklearn.feature_extraction.text import TfidfVectorizer
 from sklearn.model_selection import (
@@ -110,6 +109,27 @@ LABEL_RISK_VALUES = {
 
 
 # ==========================================================
+# WEBSITE INFORMATION OPTIONS
+# Must match Website.vue exactly
+# ==========================================================
+
+ALLOWED_INFORMATION = {
+    "Username / Email Address",
+    "Password / Login Credentials",
+    "OTP / Verification Code",
+    "Mobile Number",
+    "Personal Information",
+    "Bank Account Details",
+    "Debit / Credit Card Details",
+    "UPI ID / Payment Information",
+    "Identity Documents (Aadhaar / PAN)",
+    "File Download / Application Installation",
+    "Browser Permissions (Camera / Microphone / Location)",
+    "Other / Not Sure",
+}
+
+
+# ==========================================================
 # CYBERSECURITY ENGINE IMPORT
 # ==========================================================
 
@@ -153,17 +173,17 @@ def _clean_text(value: Any) -> str:
     if value is None:
         return ""
 
-    if isinstance(value, float) and np.isnan(value):
-        return ""
-
     if isinstance(value, (list, tuple, set)):
         return " ".join(str(item) for item in value)
+
+    if isinstance(value, (float, np.floating)) and np.isnan(value):
+        return ""
 
     return str(value).strip()
 
 
 def _normalise_label(label: Any) -> str:
-    value = _clean_text(label).strip().lower()
+    value = _clean_text(label).lower()
 
     mapping = {
         "benign": "Benign",
@@ -226,19 +246,50 @@ def _extract_url_features(url: str) -> dict[str, Any]:
     }
 
 
+def _length_bucket(value: Any) -> str:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        number = 0
+
+    if number < 30:
+        return "short"
+    if number < 75:
+        return "medium"
+    if number < 150:
+        return "long"
+
+    return "very_long"
+
+
+def _number_bucket(value: Any) -> str:
+    try:
+        number = int(float(value))
+    except (TypeError, ValueError):
+        number = 0
+
+    if number <= 0:
+        return "zero"
+    if number <= 2:
+        return "low"
+    if number <= 5:
+        return "medium"
+
+    return "high"
+
+
 def _row_to_feature_text(row: dict[str, Any]) -> str:
     """
     Convert URL and website indicators into one text representation.
 
-    This allows all ten classifiers to use the same TF-IDF pipeline.
-    The same function is used for training and live predictions.
+    The same feature extraction function is used during training
+    and live prediction.
     """
 
     url = _clean_text(row.get("url"))
 
     extracted = _extract_url_features(url)
 
-    # Use dataset-provided values when available.
     features = {}
 
     for key, derived_value in extracted.items():
@@ -280,36 +331,6 @@ def _row_to_feature_text(row: dict[str, Any]) -> str:
         for token in tokens
         if _clean_text(token)
     )
-
-
-def _length_bucket(value: Any) -> str:
-    try:
-        number = float(value)
-    except (TypeError, ValueError):
-        number = 0
-
-    if number < 30:
-        return "short"
-    if number < 75:
-        return "medium"
-    if number < 150:
-        return "long"
-    return "very_long"
-
-
-def _number_bucket(value: Any) -> str:
-    try:
-        number = int(float(value))
-    except (TypeError, ValueError):
-        number = 0
-
-    if number <= 0:
-        return "zero"
-    if number <= 2:
-        return "low"
-    if number <= 5:
-        return "medium"
-    return "high"
 
 
 # ==========================================================
@@ -430,9 +451,11 @@ def load_website_dataset() -> pd.DataFrame:
     df = df.copy()
 
     df["url"] = df["url"].apply(_clean_text)
+
     df["requested_information"] = (
         df["requested_information"].apply(_clean_text)
     )
+
     df["page_spam_indicators"] = (
         df["page_spam_indicators"].apply(_clean_text)
     )
@@ -505,7 +528,6 @@ def train_and_select_url_model() -> dict[str, Any]:
     comparison_results = []
     best_model_name = None
     best_cv_score = -1
-    best_test_pipeline = None
     best_test_predictions = None
 
     models = _get_models()
@@ -576,7 +598,6 @@ def train_and_select_url_model() -> dict[str, Any]:
             if mean_cv_score > best_cv_score:
                 best_cv_score = mean_cv_score
                 best_model_name = model_name
-                best_test_pipeline = pipeline
                 best_test_predictions = predictions
 
         except Exception as exc:
@@ -603,7 +624,7 @@ def train_and_select_url_model() -> dict[str, Any]:
         )
 
     # ------------------------------------------------------
-    # Final evaluation of selected model
+    # FINAL EVALUATION OF SELECTED MODEL
     # ------------------------------------------------------
 
     report = classification_report(
@@ -620,7 +641,7 @@ def train_and_select_url_model() -> dict[str, Any]:
     )
 
     # ------------------------------------------------------
-    # Retrain selected model using the complete dataset
+    # RETRAIN SELECTED MODEL USING COMPLETE DATASET
     # ------------------------------------------------------
 
     final_model = _build_pipeline(
@@ -632,7 +653,7 @@ def train_and_select_url_model() -> dict[str, Any]:
     joblib.dump(final_model, MODEL_PATH)
 
     # ------------------------------------------------------
-    # Save model comparison
+    # SAVE MODEL COMPARISON
     # ------------------------------------------------------
 
     comparison_results.sort(
@@ -771,8 +792,14 @@ def _get_prediction_probabilities(
                 decision
             ])
 
-        decision = decision - np.max(decision, axis=1, keepdims=True)
+        decision = decision - np.max(
+            decision,
+            axis=1,
+            keepdims=True
+        )
+
         exp_values = np.exp(decision)
+
         probabilities = (
             exp_values / exp_values.sum(axis=1, keepdims=True)
         )[0]
@@ -809,6 +836,54 @@ def _calculate_ai_risk(
 
 
 # ==========================================================
+# REQUESTED INFORMATION VALIDATION
+# ==========================================================
+
+def _validate_requested_information(
+    requested_information: Any
+) -> list[str]:
+
+    if not isinstance(requested_information, list):
+        raise ValueError(
+            "Requested information must be a list."
+        )
+
+    if not 1 <= len(requested_information) <= 3:
+        raise ValueError(
+            "Please select between 1 and 3 information types."
+        )
+
+    cleaned_information = [
+        _clean_text(item)
+        for item in requested_information
+    ]
+
+    if any(not item for item in cleaned_information):
+        raise ValueError(
+            "Invalid information type selected."
+        )
+
+    if len(set(cleaned_information)) != len(cleaned_information):
+        raise ValueError(
+            "Duplicate information types are not allowed."
+        )
+
+    invalid_information = [
+        item
+        for item in cleaned_information
+        if item not in ALLOWED_INFORMATION
+    ]
+
+    if invalid_information:
+        raise ValueError(
+            "Unsupported information types: "
+            + ", ".join(invalid_information)
+        )
+
+    return cleaned_information
+
+
+# ==========================================================
 # MAIN WEBSITE URL ANALYSIS
 # ==========================================================
 
@@ -819,19 +894,15 @@ def analyze_website_url(
 ) -> dict[str, Any]:
 
     url = _clean_text(url)
+    additional_details = _clean_text(additional_details)
 
     if not url:
         raise ValueError("Website URL cannot be empty.")
 
-    requested_information = requested_information or []
-
-    if not isinstance(requested_information, list):
-        raise ValueError("Requested information must be a list.")
-
-    if not 1 <= len(requested_information) <= 3:
-        raise ValueError(
-            "Please select between 1 and 3 information types."
-        )
+    # Validate the information selected by the user.
+    requested_information = _validate_requested_information(
+        requested_information
+    )
 
     row = {
         "url": url,
@@ -844,7 +915,7 @@ def analyze_website_url(
     feature_text = _row_to_feature_text(row)
 
     # ------------------------------------------------------
-    # AI/ML analysis
+    # AI/ML ANALYSIS
     # ------------------------------------------------------
 
     model = load_url_model()
@@ -864,21 +935,25 @@ def analyze_website_url(
 
     try:
         comparison = get_url_model_comparison()
+
         selected_model = comparison.get(
             "selected_model",
             "Unknown"
         )
+
     except Exception:
-        logger.exception("Could not load website model metadata.")
+        logger.exception(
+            "Could not load website model metadata."
+        )
 
     # ------------------------------------------------------
-    # Cybersecurity analysis
+    # CYBERSECURITY ANALYSIS
     # ------------------------------------------------------
 
     if analyze_website_security is None:
         raise ImportError(
             "Could not import analyze_website_security from "
-            "rules_website.py. Check that rules_website.py is "
+            "rules_url.py. Check that rules_url.py is "
             "inside the backend folder."
         )
 
@@ -895,8 +970,15 @@ def analyze_website_url(
         )
     )
 
+    # Keep cybersecurity score within the 0-100 range.
+    cybersecurity_score = min(
+        max(cybersecurity_score, 0),
+        100
+    )
+
     # ------------------------------------------------------
-    # Final combined score: 50% AI/ML + 50% Cybersecurity
+    # FINAL COMBINED SCORE
+    # 50% AI/ML + 50% CYBERSECURITY
     # ------------------------------------------------------
 
     final_threat_score = round(
@@ -918,7 +1000,7 @@ def analyze_website_url(
         classification = "Benign"
 
     # ------------------------------------------------------
-    # Combined explanations
+    # COMBINED EXPLANATIONS
     # ------------------------------------------------------
 
     ai_reason = (
@@ -932,6 +1014,11 @@ def analyze_website_url(
         ["No configured cybersecurity rules were triggered."]
     )
 
+    if isinstance(cyber_reasons, str):
+        cyber_reasons = [cyber_reasons]
+    elif not isinstance(cyber_reasons, list):
+        cyber_reasons = list(cyber_reasons)
+
     all_reasons = list(dict.fromkeys(
         [ai_reason] + cyber_reasons
     ))
@@ -940,6 +1027,9 @@ def analyze_website_url(
         "recommended_actions",
         []
     )
+
+    if isinstance(recommended_actions, str):
+        recommended_actions = [recommended_actions]
 
     if final_threat_score >= 75:
         recommended_actions = list(dict.fromkeys(
@@ -959,7 +1049,7 @@ def analyze_website_url(
         ))
 
     # ------------------------------------------------------
-    # Final response
+    # FINAL RESPONSE
     # ------------------------------------------------------
 
     return {
@@ -976,8 +1066,13 @@ def analyze_website_url(
         "predicted_label": predicted_label,
         "model_probabilities": probabilities,
 
-        "aiml_engine": "SENTINEL AI Website Machine Learning Engine",
-        "cybersecurity_engine": "SENTINEL AI Website Cybersecurity Engine",
+        "aiml_engine": (
+            "SENTINEL AI Website Machine Learning Engine"
+        ),
+
+        "cybersecurity_engine": (
+            "SENTINEL AI Website Cybersecurity Engine"
+        ),
 
         "ai_ml_score": ai_ml_score,
         "cybersecurity_score": cybersecurity_score,
@@ -1004,9 +1099,14 @@ def analyze_website_url(
         "cybersecurity_reason": cyber_reasons,
         "reasons": all_reasons,
 
-        "findings": cybersecurity_result.get("findings", []),
+        "findings": cybersecurity_result.get(
+            "findings",
+            []
+        ),
+
         "detected_categories": cybersecurity_result.get(
-            "detected_categories", []
+            "detected_categories",
+            []
         ),
 
         "requested_information": requested_information,

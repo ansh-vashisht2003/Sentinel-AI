@@ -33,6 +33,74 @@ const canAnalyze = computed(() => {
   )
 })
 
+const analyzedUrl = computed(() => {
+  try {
+    return new URL(result.value?.url || website_url.value.trim())
+  } catch {
+    return null
+  }
+})
+
+const connectionStatus = computed(() => {
+  const protocol = analyzedUrl.value?.protocol
+
+  if (!protocol) return 'Not checked'
+
+  if (protocol === 'https:') {
+    return 'HTTPS - Encrypted connection'
+  }
+
+  if (protocol === 'http:') {
+    return 'HTTP - Not encrypted by HTTPS'
+  }
+
+  if (protocol === 'ftp:') {
+    return 'FTP - Non-HTTPS protocol'
+  }
+
+  if (protocol === 'ftps:') {
+    return 'FTPS - Non-HTTPS protocol'
+  }
+
+  return 'Unsupported protocol'
+})
+
+const connectionIsSecure = computed(() => {
+  return analyzedUrl.value?.protocol === 'https:'
+})
+
+const domainVerificationStatus = computed(() => {
+  const report = result.value
+
+  if (!report) return 'Not checked'
+
+  if (report.domain_verification_status) {
+    return report.domain_verification_status
+  }
+
+  if (report.domain_verified === true) {
+    return 'Verified'
+  }
+
+  if (report.domain_verified === false) {
+    return 'Unverified'
+  }
+
+  return 'Not checked by backend'
+})
+
+const domainIsUnverified = computed(() => {
+  return String(domainVerificationStatus.value)
+    .toLowerCase()
+    .includes('unverified')
+})
+
+const domainIsVerified = computed(() => {
+  const status = String(domainVerificationStatus.value).toLowerCase()
+
+  return status.includes('verified') && !status.includes('unverified')
+})
+
 function clearResult() {
   result.value = null
   error.value = ''
@@ -58,7 +126,11 @@ function toggleInformation(item: string) {
 function getRiskColor(verdict: string) {
   const value = String(verdict || '').toLowerCase()
 
-  if (value.includes('high') || value.includes('malicious') || value.includes('danger')) {
+  if (
+    value.includes('high') ||
+    value.includes('malicious') ||
+    value.includes('danger')
+  ) {
     return 'text-rose-400 bg-rose-500/10 border-rose-500/30'
   }
 
@@ -66,7 +138,11 @@ function getRiskColor(verdict: string) {
     return 'text-amber-400 bg-amber-500/10 border-amber-500/30'
   }
 
-  if (value.includes('low') || value.includes('safe') || value.includes('benign')) {
+  if (
+    value.includes('low') ||
+    value.includes('safe') ||
+    value.includes('benign')
+  ) {
     return 'text-emerald-400 bg-emerald-500/10 border-emerald-500/30'
   }
 
@@ -93,15 +169,29 @@ function normalizeScore(value: any): number {
   return Math.min(100, Math.max(0, score))
 }
 
+
 function normalizeList(value: any): any[] {
   if (Array.isArray(value)) return value
 
   if (typeof value === 'string' && value.trim()) {
-    return [value]
+    const text = value.trim()
+
+    // Handle JSON-formatted arrays returned as strings
+    try {
+      const parsed = JSON.parse(text)
+
+      if (Array.isArray(parsed)) return parsed
+      if (typeof parsed === 'string') return [parsed]
+
+      return [parsed]
+    } catch {
+      return [text]
+    }
   }
 
   return []
 }
+
 
 function pretty(value: any): string {
   if (value === null || value === undefined || value === '') {
@@ -157,39 +247,49 @@ async function analyzeWebsite() {
     return
   }
 
-  let parsedUrl: URL
-
   try {
-    parsedUrl = new URL(url)
+    const parsedUrl = new URL(url)
 
-    if (!['http:', 'https:'].includes(parsedUrl.protocol)) {
-      error.value = 'Only HTTP and HTTPS website URLs are supported.'
+    const allowedProtocols = [
+      'http:',
+      'https:',
+      'ftp:',
+      'ftps:'
+    ]
+
+    if (!allowedProtocols.includes(parsedUrl.protocol.toLowerCase())) {
+      error.value =
+        'Unsupported URL protocol. Use HTTP, HTTPS, FTP or FTPS.'
       return
     }
 
-    if (!parsedUrl.hostname.includes('.')) {
-      error.value = 'Please enter a valid website URL.'
+    if (!parsedUrl.hostname || !parsedUrl.hostname.includes('.')) {
+      error.value = 'Please enter a valid website domain.'
       return
     }
   } catch {
-    error.value = 'Please enter a valid URL, including https:// or http://.'
+    error.value =
+      'Please enter a valid URL, including https://, http://, ftp:// or ftps://.'
     return
   }
 
   isAnalyzing.value = true
 
   try {
-    const response = await fetch('http://localhost:8000/api/website/analyze', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        url,
-        requested_information: requested_information.value,
-        additional_details: additional_details.value.trim()
-      })
-    })
+    const response = await fetch(
+      'http://localhost:8000/api/website/analyze',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify({
+          url,
+          requested_information: requested_information.value,
+          additional_details: additional_details.value.trim()
+        })
+      }
+    )
 
     const data = await response.json()
 
@@ -201,20 +301,21 @@ async function analyzeWebsite() {
 
     const report = data.report ?? data
 
+    // AI/ML score
     const aiScore = normalizeScore(
-      report.aiml_engine?.threat_score ??
-      report.engine_scores?.aiml_score ??
       report.ai_ml_score ??
+      report.engine_scores?.ai_ml ??
       0
     )
 
+    // Cybersecurity score
     const cyberScore = normalizeScore(
-      report.cybersecurity_engine?.threat_score ??
-      report.engine_scores?.cybersecurity_score ??
       report.cybersecurity_score ??
+      report.engine_scores?.cybersecurity ??
       0
     )
 
+    // Combined score
     const finalScore = normalizeScore(
       report.final_threat_score ??
       report.threat_score ??
@@ -234,25 +335,40 @@ async function analyzeWebsite() {
 
     result.value = {
       ...report,
+
       finalScore,
       aiScore,
       cyberScore,
       verdict,
+
       findings: normalizeList(
         report.findings ??
         report.detected_indicators ??
         report.security_findings ??
         report.indicators
       ),
+
       actions: normalizeList(
         report.recommended_actions ??
         report.actions ??
         report.recommendations
-      )
+      ),
+
+      aiReasons: normalizeList(
+  report.ai_ml_reason ||
+  report.ai_reason ||
+  'AI/ML analysis details returned by the backend.'
+),
+
+cyberReasons: normalizeList(
+  report.cybersecurity_reason ||
+  'Cybersecurity analysis details returned by the backend.'
+)
     }
 
   } catch (err: any) {
-    error.value = err.message || 'Unable to analyze the website. Please try again.'
+    error.value =
+      err.message || 'Unable to analyze the website. Please try again.'
   } finally {
     isAnalyzing.value = false
   }
@@ -328,14 +444,14 @@ async function analyzeWebsite() {
               <input
                 v-model="website_url"
                 @input="clearResult"
-                type="url"
+                type="text"
                 placeholder="https://example.com"
                 class="w-full bg-[#08111f] border border-slate-700 rounded-xl pl-11 pr-4 py-3.5 text-sm text-white placeholder-slate-500 outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400/30 transition"
               />
             </div>
 
             <p class="text-xs text-slate-500">
-              Paste the complete website address you want to investigate.
+              Supported protocols: HTTP, HTTPS, FTP and FTPS.
             </p>
 
           </div>
@@ -349,7 +465,7 @@ async function analyzeWebsite() {
               </label>
 
               <p class="text-xs text-slate-400 mt-1">
-                Select all applicable options.
+                Select up to 3 applicable options.
               </p>
             </div>
 
@@ -380,7 +496,7 @@ async function analyzeWebsite() {
             </div>
 
             <p class="text-xs text-slate-500">
-              Selected: {{ requested_information.length }} information types
+              Selected: {{ requested_information.length }} / 3 information types
             </p>
 
           </div>
@@ -502,6 +618,7 @@ async function analyzeWebsite() {
             <p class="text-xs leading-6 text-slate-400">
               A website may look legitimate while attempting to collect sensitive information.
               Always verify the domain before sharing personal or financial details.
+              HTTPS alone does not guarantee that a website is trustworthy.
             </p>
 
           </div>
@@ -513,8 +630,8 @@ async function analyzeWebsite() {
             </h3>
 
             <p class="text-xs leading-6 text-slate-400">
-              SENTINEL AI can combine URL inspection, machine learning and cybersecurity rules
-              to identify potentially suspicious website behaviour.
+              SENTINEL AI combines URL inspection, machine learning and cybersecurity rules
+              to identify potentially suspicious website characteristics.
             </p>
 
             <div class="flex flex-wrap gap-2 mt-4">
@@ -533,10 +650,7 @@ async function analyzeWebsite() {
       </div>
 
       <!-- ANALYSIS REPORT -->
-      <div
-        v-if="result"
-        class="space-y-6"
-      >
+      <div v-if="result" class="space-y-6">
 
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -600,6 +714,7 @@ async function analyzeWebsite() {
         <!-- ENGINE SCORES -->
         <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
 
+          <!-- AI/ML -->
           <div class="rounded-2xl border border-slate-700/70 bg-[#101c2d] p-5">
 
             <div class="flex justify-between items-center">
@@ -621,12 +736,24 @@ async function analyzeWebsite() {
               ></div>
             </div>
 
-            <p class="text-sm text-slate-400 mt-4">
-              {{ result.aiml_engine?.reason || result.ai_reason || 'AI/ML analysis details returned by the backend.' }}
-            </p>
+            <div class="mt-4 space-y-2">
+  <p class="text-xs font-semibold text-cyan-400">
+    AI / ML ANALYSIS REASONS
+  </p>
+
+  <div
+    v-for="(reason, index) in result.aiReasons"
+    :key="index"
+    class="flex items-start gap-2 text-sm text-slate-400 leading-6"
+  >
+    <span class="text-cyan-400 mt-0.5">•</span>
+    <span>{{ typeof reason === 'string' ? reason : getFindingReason(reason) || getFindingTitle(reason) }}</span>
+  </div>
+</div>
 
           </div>
 
+          <!-- CYBERSECURITY -->
           <div class="rounded-2xl border border-slate-700/70 bg-[#101c2d] p-5">
 
             <div class="flex justify-between items-center">
@@ -648,43 +775,114 @@ async function analyzeWebsite() {
               ></div>
             </div>
 
-            <p class="text-sm text-slate-400 mt-4">
-              {{ result.cybersecurity_engine?.reason || result.cybersecurity_reason || 'Cybersecurity analysis details returned by the backend.' }}
-            </p>
+            <div class="mt-4 space-y-2">
+  <p class="text-xs font-semibold text-emerald-400">
+    CYBERSECURITY ANALYSIS REASONS
+  </p>
+
+  <div
+    v-for="(reason, index) in result.cyberReasons"
+    :key="index"
+    class="flex items-start gap-2 text-sm text-slate-400 leading-6"
+  >
+    <span class="text-emerald-400 mt-0.5">•</span>
+    <span>{{ typeof reason === 'string' ? reason : getFindingReason(reason) || getFindingTitle(reason) }}</span>
+  </div>
+</div>
 
           </div>
 
         </div>
 
-        <!-- URL DETAILS -->
+        <!-- WEBSITE SECURITY DETAILS -->
         <div class="rounded-2xl border border-slate-700/70 bg-[#101c2d] p-6">
 
           <h3 class="font-semibold mb-4">
-            Website Details
+            Website Security Details
           </h3>
 
-          <div class="space-y-3 text-sm">
+          <div class="space-y-4 text-sm">
 
             <div class="flex flex-col sm:flex-row sm:justify-between gap-1">
               <span class="text-slate-400">Website URL</span>
-              <span class="text-slate-200 break-all">{{ result.url || website_url }}</span>
+              <span class="text-slate-200 break-all">
+                {{ result.url || website_url }}
+              </span>
             </div>
 
             <div class="flex flex-col sm:flex-row sm:justify-between gap-1">
               <span class="text-slate-400">Domain</span>
-              <span class="text-slate-200 break-all">{{ result.domain || getDomain(website_url) }}</span>
+              <span class="text-slate-200 break-all">
+                {{ result.domain || getDomain(website_url) }}
+              </span>
             </div>
 
             <div class="flex flex-col sm:flex-row sm:justify-between gap-1">
-              <span class="text-slate-400">HTTPS</span>
-              <span class="text-slate-200">{{ pretty(result.https_status ?? result.https ?? 'Not checked') }}</span>
+              <span class="text-slate-400">Connection Security</span>
+
+              <span
+                class="font-medium"
+                :class="connectionIsSecure
+                  ? 'text-emerald-400'
+                  : 'text-rose-400'"
+              >
+                {{ connectionStatus }}
+              </span>
+            </div>
+
+            <div class="flex flex-col sm:flex-row sm:justify-between gap-1">
+              <span class="text-slate-400">Domain Verification</span>
+
+              <span
+                class="font-medium"
+                :class="domainIsVerified
+                  ? 'text-emerald-400'
+                  : domainIsUnverified
+                    ? 'text-rose-400'
+                    : 'text-amber-400'"
+              >
+                {{ domainVerificationStatus }}
+              </span>
             </div>
 
             <div class="flex flex-col sm:flex-row sm:justify-between gap-1">
               <span class="text-slate-400">URL Reputation</span>
-              <span class="text-slate-200">{{ pretty(result.url_reputation ?? result.reputation_status ?? 'Not checked') }}</span>
+              <span class="text-slate-200">
+                {{ pretty(result.url_reputation ?? result.reputation_status ?? 'Not checked') }}
+              </span>
             </div>
 
+          </div>
+
+          <!-- NON-HTTPS WARNING -->
+          <div
+            v-if="!connectionIsSecure"
+            class="mt-5 p-4 rounded-xl border border-rose-500/30 bg-rose-500/10"
+          >
+            <p class="text-sm font-semibold text-rose-400">
+              ⚠ Non-HTTPS Connection
+            </p>
+
+            <p class="text-xs text-slate-400 mt-2 leading-5">
+              This website does not use HTTPS. Information exchanged with
+              the website may not be protected by HTTPS encryption.
+            </p>
+          </div>
+
+          <!-- UNVERIFIED DOMAIN WARNING -->
+          <div
+            v-if="domainIsUnverified"
+            class="mt-3 p-4 rounded-xl border border-amber-500/30 bg-amber-500/10"
+          >
+            <p class="text-sm font-semibold text-amber-400">
+              ⚠ Unverified Website
+            </p>
+
+            <p class="text-xs text-slate-400 mt-2 leading-5">
+              This domain is not present in the locally verified domain list.
+              Its legitimacy has not been established. Verify the website
+              before sharing sensitive information.
+            </p>
           </div>
 
         </div>
@@ -779,7 +977,14 @@ async function analyzeWebsite() {
               class="flex items-start gap-3 text-sm text-slate-300"
             >
               <span class="text-emerald-400 mt-0.5">✓</span>
-              <span>{{ typeof action === 'string' ? action : getFindingReason(action) || getFindingTitle(action) }}</span>
+
+              <span>
+                {{
+                  typeof action === 'string'
+                    ? action
+                    : getFindingReason(action) || getFindingTitle(action)
+                }}
+              </span>
             </div>
 
           </div>
@@ -791,7 +996,9 @@ async function analyzeWebsite() {
         </div>
 
         <p class="text-center text-xs text-slate-500 pb-4">
-          SENTINEL AI provides automated security assessments. A low-risk result does not guarantee that a website is safe.
+          SENTINEL AI provides automated security assessments. A low-risk
+          result does not guarantee that a website is safe. HTTPS alone
+          does not establish website legitimacy.
         </p>
 
       </div>
