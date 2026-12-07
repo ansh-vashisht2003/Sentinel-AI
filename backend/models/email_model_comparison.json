@@ -1,0 +1,107 @@
+{
+  "selected_model": "Logistic Regression",
+  "selection_metric": "5-fold cross-validation macro-F1",
+  "dataset_rows": 500,
+  "train_rows": 400,
+  "holdout_rows": 100,
+  "target_column": "label",
+  "feature_columns": [
+    "sender_email",
+    "subject",
+    "message"
+  ],
+  "warning": "Synthetic dataset; scores are prototype diagnostics, not real-world validation.",
+  "model_comparison": [
+    {
+      "model": "Logistic Regression",
+      "cv_macro_f1_mean": 1.0,
+      "cv_macro_f1_std": 0.0,
+      "holdout_accuracy": 1.0,
+      "holdout_precision_macro": 1.0,
+      "holdout_recall_macro": 1.0,
+      "holdout_macro_f1": 1.0
+    },
+    {
+      "model": "Multinomial Naive Bayes",
+      "cv_macro_f1_mean": 1.0,
+      "cv_macro_f1_std": 0.0,
+      "holdout_accuracy": 1.0,
+      "holdout_precision_macro": 1.0,
+      "holdout_recall_macro": 1.0,
+      "holdout_macro_f1": 1.0
+    },
+    {
+      "model": "Complement Naive Bayes",
+      "cv_macro_f1_mean": 1.0,
+      "cv_macro_f1_std": 0.0,
+      "holdout_accuracy": 1.0,
+      "holdout_precision_macro": 1.0,
+      "holdout_recall_macro": 1.0,
+      "holdout_macro_f1": 1.0
+    },
+    {
+      "model": "Bernoulli Naive Bayes",
+      "cv_macro_f1_mean": 1.0,
+      "cv_macro_f1_std": 0.0,
+      "holdout_accuracy": 1.0,
+      "holdout_precision_macro": 1.0,
+      "holdout_recall_macro": 1.0,
+      "holdout_macro_f1": 1.0
+    },
+    {
+      "model": "Random Forest",
+      "cv_macro_f1_mean": 1.0,
+      "cv_macro_f1_std": 0.0,
+      "holdout_accuracy": 1.0,
+      "holdout_precision_macro": 1.0,
+      "holdout_recall_macro": 1.0,
+      "holdout_macro_f1": 1.0
+    },
+    {
+      "model": "Extra Trees",
+      "cv_macro_f1_mean": 1.0,
+      "cv_macro_f1_std": 0.0,
+      "holdout_accuracy": 1.0,
+      "holdout_precision_macro": 1.0,
+      "holdout_recall_macro": 1.0,
+      "holdout_macro_f1": 1.0
+    },
+    {
+      "model": "Decision Tree",
+      "cv_macro_f1_mean": 1.0,
+      "cv_macro_f1_std": 0.0,
+      "holdout_accuracy": 1.0,
+      "holdout_precision_macro": 1.0,
+      "holdout_recall_macro": 1.0,
+      "holdout_macro_f1": 1.0
+    },
+    {
+      "model": "SGD Log-Loss",
+      "cv_macro_f1_mean": 1.0,
+      "cv_macro_f1_std": 0.0,
+      "holdout_accuracy": 1.0,
+      "holdout_precision_macro": 1.0,
+      "holdout_recall_macro": 1.0,
+      "holdout_macro_f1": 1.0
+    },
+    {
+      "model": "Calibrated Linear SVC",
+      "cv_macro_f1_mean": 1.0,
+      "cv_macro_f1_std": 0.0,
+      "holdout_accuracy": 1.0,
+      "holdout_precision_macro": 1.0,
+      "holdout_recall_macro": 1.0,
+      "holdout_macro_f1": 1.0
+    },
+    {
+      "model": "Calibrated Passive Aggressive",
+      "cv_macro_f1_mean": 1.0,
+      "cv_macro_f1_std": 0.0,
+      "holdout_accuracy": 1.0,
+      "holdout_precision_macro": 1.0,
+      "holdout_recall_macro": 1.0,
+      "holdout_macro_f1": 1.0
+    }
+  ],
+  "failed_models": []
+}

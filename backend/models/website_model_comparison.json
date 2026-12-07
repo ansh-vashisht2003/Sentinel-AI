@@ -1,0 +1,179 @@
+{
+    "module": "SENTINEL AI Website URL Security",
+    "dataset": "C:\\Users\\Dell\\OneDrive\\Desktop\\cyebrsecurity\\datasets\\sentinel_ai_website_dataset_500.csv",
+    "dataset_rows": 500,
+    "class_distribution": {
+        "Benign": 200,
+        "Malicious": 150,
+        "Suspicious": 150
+    },
+    "models_tested": 10,
+    "selected_model": "Logistic Regression",
+    "selection_metric": "Stratified cross-validation macro F1",
+    "cross_validation_folds": 5,
+    "selected_model_cv_f1": 100.0,
+    "test_metrics": {
+        "accuracy": 100.0,
+        "precision": 100.0,
+        "recall": 100.0,
+        "f1_score": 100.0
+    },
+    "classification_report": {
+        "Benign": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 40.0
+        },
+        "Malicious": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 30.0
+        },
+        "Suspicious": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 30.0
+        },
+        "accuracy": 1.0,
+        "macro avg": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 100.0
+        },
+        "weighted avg": {
+            "precision": 1.0,
+            "recall": 1.0,
+            "f1-score": 1.0,
+            "support": 100.0
+        }
+    },
+    "confusion_matrix_labels": [
+        "Benign",
+        "Suspicious",
+        "Malicious"
+    ],
+    "confusion_matrix": [
+        [
+            40,
+            0,
+            0
+        ],
+        [
+            0,
+            30,
+            0
+        ],
+        [
+            0,
+            0,
+            30
+        ]
+    ],
+    "model_comparison": [
+        {
+            "model": "Logistic Regression",
+            "accuracy": 100.0,
+            "precision": 100.0,
+            "recall": 100.0,
+            "f1_score": 100.0,
+            "cross_validation_f1": 100.0,
+            "cv_std": 0.0,
+            "status": "Success"
+        },
+        {
+            "model": "Linear SVM",
+            "accuracy": 100.0,
+            "precision": 100.0,
+            "recall": 100.0,
+            "f1_score": 100.0,
+            "cross_validation_f1": 100.0,
+            "cv_std": 0.0,
+            "status": "Success"
+        },
+        {
+            "model": "Decision Tree",
+            "accuracy": 100.0,
+            "precision": 100.0,
+            "recall": 100.0,
+            "f1_score": 100.0,
+            "cross_validation_f1": 100.0,
+            "cv_std": 0.0,
+            "status": "Success"
+        },
+        {
+            "model": "AdaBoost",
+            "accuracy": 100.0,
+            "precision": 100.0,
+            "recall": 100.0,
+            "f1_score": 100.0,
+            "cross_validation_f1": 100.0,
+            "cv_std": 0.0,
+            "status": "Success"
+        },
+        {
+            "model": "SGD Classifier",
+            "accuracy": 100.0,
+            "precision": 100.0,
+            "recall": 100.0,
+            "f1_score": 100.0,
+            "cross_validation_f1": 100.0,
+            "cv_std": 0.0,
+            "status": "Success"
+        },
+        {
+            "model": "Multinomial Naive Bayes",
+            "accuracy": 100.0,
+            "precision": 100.0,
+            "recall": 100.0,
+            "f1_score": 100.0,
+            "cross_validation_f1": 100.0,
+            "cv_std": 0.0,
+            "status": "Success"
+        },
+        {
+            "model": "Complement Naive Bayes",
+            "accuracy": 100.0,
+            "precision": 100.0,
+            "recall": 100.0,
+            "f1_score": 100.0,
+            "cross_validation_f1": 100.0,
+            "cv_std": 0.0,
+            "status": "Success"
+        },
+        {
+            "model": "Gradient Boosting",
+            "accuracy": 100.0,
+            "precision": 100.0,
+            "recall": 100.0,
+            "f1_score": 100.0,
+            "cross_validation_f1": 99.76,
+            "cv_std": 0.49,
+            "status": "Success"
+        },
+        {
+            "model": "Random Forest",
+            "accuracy": 100.0,
+            "precision": 100.0,
+            "recall": 100.0,
+            "f1_score": 100.0,
+            "cross_validation_f1": 99.72,
+            "cv_std": 0.56,
+            "status": "Success"
+        },
+        {
+            "model": "Extra Trees",
+            "accuracy": 100.0,
+            "precision": 100.0,
+            "recall": 100.0,
+            "f1_score": 100.0,
+            "cross_validation_f1": 99.72,
+            "cv_std": 0.56,
+            "status": "Success"
+        }
+    ],
+    "model_path": "C:\\Users\\Dell\\OneDrive\\Desktop\\cyebrsecurity\\backend\\models\\website_url_model.joblib"
+}
