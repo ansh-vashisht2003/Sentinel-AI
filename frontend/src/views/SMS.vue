@@ -1,4 +1,3 @@
-
 <script setup lang="ts">
 import { ref, computed } from 'vue'
 
@@ -10,7 +9,6 @@ const isAnalyzing = ref(false)
 const error = ref('')
 const result = ref<any>(null)
 
-const API_KEY = import.meta.env.VITE_OPENAI_API_KEY
 
 const canAnalyze = computed(() => {
   return message.value.trim().length > 0 && !isAnalyzing.value
@@ -73,261 +71,129 @@ async function analyzeMessage() {
     return
   }
 
-  if (!API_KEY) {
-    error.value =
-      'API key not found. Please configure VITE_OPENAI_API_KEY in your .env file.'
-    return
-  }
-
   isAnalyzing.value = true
   error.value = ''
   result.value = null
 
-  const systemPrompt = `
-You are SENTINEL AI, an advanced SMS spam, scam, fraud,
-phishing and cybersecurity threat intelligence analyst.
-
-Analyze the provided SMS independently.
-
-You must examine:
-- Phishing attempts
-- OTP theft
-- Banking and payment fraud
-- UPI scams
-- Impersonation
-- Suspicious URLs
-- Credential theft
-- Urgency and fear tactics
-- Rewards and fake prizes
-- Threats and blackmail
-- Requests for personal information
-- Suspicious financial requests
-- Social engineering
-- Message anomalies
-- Sender number context, only when information is available
-
-Do not assume a message is malicious just because it contains a link,
-phone number, financial words, or urgent language.
-
-Do not invent sender reputation, phone number lookup results,
-URL reputation, investigation history, or external intelligence.
-
-Analyze the actual message content.
-
-Calculate:
-1. Overall threat percentage from 0 to 100.
-2. AI/ML threat score from 0 to 100.
-3. Cybersecurity threat score from 0 to 100.
-4. Risk verdict: Low Risk, Medium Risk, High Risk, or Critical Risk.
-5. Spam classification: Spam or Not Spam.
-6. Detailed reasons behind your classification.
-7. Security indicators with points and explanations.
-8. Anomaly analysis.
-9. Recommended actions.
-
-The overall threat score must be calculated as:
-( AI/ML threat score * 0.5 ) +
-( Cybersecurity threat score * 0.5 )
-
-Ensure the overall score is consistent with the two engine scores.
-
-Risk levels:
-0-24 = Low Risk
-25-49 = Medium Risk
-50-74 = High Risk
-75-100 = Critical Risk
-
-Use evidence from the message. Do not invent evidence.
-
-Return ONLY valid JSON. Do not return markdown or text outside JSON.
-
-Required JSON structure:
-
-{
-  "classification": "Spam or Not Spam",
-  "is_spam": true,
-  "threat_percentage": 0,
-  "verdict": "Low Risk",
-  "summary": "Short explanation of the analysis",
-  "engine_scores": {
-    "aiml_threat_score": 0,
-    "cybersecurity_threat_score": 0
-  },
-  "aiml_engine": {
-    "prediction": "Spam or Not Spam",
-    "reasons": [
-      "Reason based on language, context, patterns and intent"
-    ]
-  },
-  "cybersecurity_engine": {
-    "rule_score": 0,
-    "is_unusual": false,
-    "anomaly_explanation": "Explanation",
-    "reasons": [
-      "Security reason"
-    ],
-    "findings": [
-      {
-        "indicator": "Indicator name",
-        "reason": "Evidence from the message",
-        "points": 0
-      }
-    ]
-  },
-  "recommended_actions": [
-    "Recommended action"
-  ],
-  "disclaimer": "Automated AI analysis. Verify suspicious messages independently."
-}
-
-Scoring guidelines:
-- Scores must be between 0 and 100.
-- Low-risk legitimate messages should receive low scores.
-- Highly convincing fraud attempts should receive high scores.
-- If evidence is weak or inconclusive, explain uncertainty.
-- A normal message should not be falsely flagged.
-- Do not claim external phone number reputation checks were performed.
-- Do not claim external URL checks were performed.
-- Do not claim this message was reported by other users.
-- Do not invent information.
-`
-
-  const userPrompt = `
-Analyze this SMS message.
-
-Sender Country Code: ${country_code.value}
-Sender Mobile Number: ${mobile_number.value || 'Not provided'}
-
-SMS Message:
-${message.value.trim()}
-
-Return the complete JSON threat analysis report.
-`
-
   try {
-    const response = await fetch(
-`https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent?key=${API_KEY}`,
-  {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            {
-              text: `${systemPrompt}\n\n${userPrompt}`,
-            },
-          ],
-        },
-      ],
-      generationConfig: {
-        temperature: 0.2,
-        responseMimeType: 'application/json',
+    // Send the SMS to the existing SENTINEL AI Flask backend.
+    // No Gemini/OpenAI API key or direct external API call is used here.
+    const response = await fetch('http://127.0.0.1:8000/api/sms/analyze', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
       },
-    }),
-  }
-)
+      body: JSON.stringify({
+        message: message.value.trim(),
+        mobile_number: mobile_number.value.trim(),
+        country_code: country_code.value,
+      }),
+    })
 
-const data = await response.json()
+    let data: any
+    try {
+      data = await response.json()
+    } catch {
+      throw new Error(
+        'The backend returned an invalid response. Check that the Flask server is running.'
+      )
+    }
 
-if (!response.ok) {
-  throw new Error(
-    data?.error?.message || 'Gemini AI analysis request failed.'
-  )
-}
+    if (!response.ok) {
+      throw new Error(
+        data?.error || data?.message || `SMS analysis failed (HTTP ${response.status}).`
+      )
+    }
 
-const aiResponse =
-  data?.candidates?.[0]?.content?.parts?.[0]?.text
+    // Some Flask routes return the report directly; others wrap it in result.
+    const report = data?.result ?? data
 
-if (!aiResponse) {
-  throw new Error('Gemini AI did not return an analysis.')
-}
+    if (!report || report.success === false) {
+      throw new Error(
+        report?.error || data?.error || 'The backend could not analyze this SMS.'
+      )
+    }
 
-const parsedResult = JSON.parse(aiResponse)
-   
     const aiScore = normalizeScore(
-      parsedResult.engine_scores?.aiml_threat_score
+      report.engine_scores?.aiml_threat_score ??
+      report.aiml_engine?.threat_score ??
+      report.ai_ml_score ??
+      report.aiml_score
     )
 
     const cyberScore = normalizeScore(
-      parsedResult.engine_scores?.cybersecurity_threat_score
+      report.engine_scores?.cybersecurity_threat_score ??
+      report.cybersecurity_engine?.threat_score ??
+      report.cybersecurity_score ??
+      report.cyber_score
     )
 
-    // Calculate the final score from the two AI-generated scores.
-    const finalScore = Math.round((aiScore + cyberScore) / 2)
+    // Use the backend's final score when available. Otherwise calculate it
+    // from the two backend engine scores using the project's 50/50 weighting.
+    const backendFinalScore =
+      report.threat_percentage ??
+      report.final_threat_score ??
+      report.overall_score ??
+      report.threat_score
 
-    let verdict = 'Low Risk'
+    const finalScore = backendFinalScore !== undefined && backendFinalScore !== null
+      ? normalizeScore(backendFinalScore)
+      : normalizeScore((aiScore + cyberScore) / 2)
 
-    if (finalScore >= 75) {
-      verdict = 'Critical Risk'
-    } else if (finalScore >= 50) {
-      verdict = 'High Risk'
-    } else if (finalScore >= 25) {
-      verdict = 'Medium Risk'
+    let verdict = report.verdict || report.risk_level || 'Low Risk'
+    if (!report.verdict && !report.risk_level) {
+      if (finalScore >= 75) verdict = 'Critical Risk'
+      else if (finalScore >= 50) verdict = 'High Risk'
+      else if (finalScore >= 25) verdict = 'Medium Risk'
     }
 
-    result.value = {
-      ...parsedResult,
+    const aimlEngine = report.aiml_engine ?? {}
+    const cybersecurityEngine = report.cybersecurity_engine ?? {}
 
-      // Ensure consistent score and risk level.
+    const isSpam = typeof report.is_spam === 'boolean'
+      ? report.is_spam
+      : String(report.classification || '').toLowerCase().includes('spam') &&
+        !String(report.classification || '').toLowerCase().includes('not spam')
+
+    result.value = {
+      ...report,
       threat_percentage: finalScore,
       verdict,
-
-      classification:
-        parsedResult.classification ||
-        (parsedResult.is_spam ? 'Spam' : 'Not Spam'),
-
-      is_spam:
-        typeof parsedResult.is_spam === 'boolean'
-          ? parsedResult.is_spam
-          : finalScore >= 50,
-
+      classification: report.classification || (isSpam ? 'Spam' : 'Not Spam'),
+      is_spam: isSpam,
+      summary: report.summary || report.explanation || 'Analysis completed by the SENTINEL AI backend.',
       engine_scores: {
         aiml_threat_score: aiScore,
         cybersecurity_threat_score: cyberScore,
       },
-
       aiml_engine: {
-        ...parsedResult.aiml_engine,
-        reasons: normalizeList(parsedResult.aiml_engine?.reasons),
+        ...aimlEngine,
+        prediction: aimlEngine.prediction || report.predicted_label || (isSpam ? 'Spam' : 'Not Spam'),
+        reasons: normalizeList(aimlEngine.reasons ?? report.ai_ml_reason),
       },
-
       cybersecurity_engine: {
-        ...parsedResult.cybersecurity_engine,
-
+        ...cybersecurityEngine,
         rule_score: normalizeScore(
-          parsedResult.cybersecurity_engine?.rule_score
+          cybersecurityEngine.rule_score ?? cybersecurityEngine.cybersecurity_score ?? cyberScore
         ),
-
-        is_unusual:
-          parsedResult.cybersecurity_engine?.is_unusual ?? false,
-
+        is_unusual: cybersecurityEngine.is_unusual ?? cybersecurityEngine.anomaly?.is_unusual ?? false,
         anomaly_explanation:
-          parsedResult.cybersecurity_engine?.anomaly_explanation || '',
-
+          cybersecurityEngine.anomaly_explanation ??
+          cybersecurityEngine.anomaly?.explanation ??
+          '',
         reasons: normalizeList(
-          parsedResult.cybersecurity_engine?.reasons
+          cybersecurityEngine.reasons ?? report.cybersecurity_reason
         ),
-
-        findings: Array.isArray(
-          parsedResult.cybersecurity_engine?.findings
-        )
-          ? parsedResult.cybersecurity_engine.findings
+        findings: Array.isArray(cybersecurityEngine.findings)
+          ? cybersecurityEngine.findings
           : [],
       },
-
-      recommended_actions: normalizeList(
-        parsedResult.recommended_actions
-      ),
+      recommended_actions: normalizeList(report.recommended_actions),
     }
   } catch (err) {
-    error.value =
-      err instanceof Error
-        ? err.message
-        : 'Unable to analyze the SMS message.'
+    error.value = err instanceof Error
+      ? err.message
+      : 'Unable to connect to the SENTINEL AI backend.'
   } finally {
     isAnalyzing.value = false
   }
